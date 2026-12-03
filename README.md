@@ -312,15 +312,25 @@ export NODE_ENV=development
 
 ## Verifying the container image
 
-Images published to `ghcr.io/bitwarden/mcp-server` are signed with Cosign using GitHub Actions keyless signing. Verify a tag before running it:
+Images published to `ghcr.io/bitwarden/mcp-server` are signed with Cosign using GitHub Actions keyless signing. Bitwarden's release automation publishes and signs them from its `main` branch; this repository has no write access to the image. Verify a tag before running it.
+
+Released versions (`:<version>` and `:latest`):
 
 ```bash
-cosign verify ghcr.io/bitwarden/mcp-server:<tag> \
-  --certificate-identity https://github.com/bitwarden/mcp-server/.github/workflows/build.yml@refs/heads/main \
+cosign verify ghcr.io/bitwarden/mcp-server:<version> \
+  --certificate-identity https://github.com/bitwarden/deploy/.github/workflows/release-mcp-server.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The identity is the `build.yml` workflow ref on `refs/heads/main`. Only the `publish` job, which runs on pushes to `main` and is bound to the `ghcr-publish` environment, signs images, so a signature produced from a pull request or another branch carries a different ref and fails verification.
+The latest `main` build (`:dev`):
+
+```bash
+cosign verify ghcr.io/bitwarden/mcp-server:dev \
+  --certificate-identity https://github.com/bitwarden/deploy/.github/workflows/publish-mcp-server-dev-image.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Each signature also records the commit the image was built from as the `sha` annotation. Add `-a sha=<commit sha>` to require a specific commit, for example the commit a `v<version>` tag points to.
 
 ## Troubleshooting
 
