@@ -89,6 +89,8 @@ export interface BitwardenSend {
   };
   password?: string;
   readonly passwordSet?: boolean;
+  /** `bw` auth type: 0 Email, 1 Password, 2 None. */
+  readonly authType?: number;
   maxAccessCount?: number;
   accessCount?: number;
   revisionDate?: string;

@@ -65,6 +65,17 @@ describe('handleEditSend password handling', () => {
     },
   );
 
+  it('refuses when only authType marks the Send as password protected', async () => {
+    mockGet({ id, name: 'old', authType: 1 });
+    const result = await handleEditSend({ id, name: 'new' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain('remove_send_password');
+    expect(
+      executeCliCommandMock.mock.calls.some((c) => c[1][0] === 'edit'),
+    ).toBe(false);
+  });
+
   it('sets the password when one is supplied', async () => {
     mockGet({ id, name: 'old', passwordSet: true });
     const result = await handleEditSend({ id, password: 'new-pass' });

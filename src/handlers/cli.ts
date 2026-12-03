@@ -45,6 +45,9 @@ import {
   BitwardenSend,
 } from '../utils/types.js';
 
+// `bw` reports a password-protected Send with authType 1 (AuthType.Password).
+const SEND_AUTH_TYPE_PASSWORD = 1;
+
 function toMcpFormat(response: CliResponse) {
   return {
     isError: response.errorOutput ? true : false,
@@ -821,8 +824,13 @@ export const handleEditSend = withValidation(
 
       // `send get` never returns the password, and `send edit` re-infers the
       // auth type from the submitted JSON, so an edit without a password would
-      // silently remove the Send's protection. Refuse instead.
-      if (existingSend.passwordSet === true && !password?.trim()) {
+      // silently remove the Send's protection. Refuse instead. Either field
+      // marks the Send as password protected, so the guard still holds if
+      // `bw` stops returning one of them.
+      const isPasswordProtected =
+        existingSend.passwordSet === true ||
+        existingSend.authType === SEND_AUTH_TYPE_PASSWORD;
+      if (isPasswordProtected && !password?.trim()) {
         return toMcpFormat({
           errorOutput:
             'This Send is password protected and the password cannot be preserved on edit. Ask the user for the password to set on this Send and pass it as `password`; never generate one. To remove the password deliberately, use `remove_send_password`.',
