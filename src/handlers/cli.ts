@@ -825,7 +825,7 @@ export const handleEditSend = withValidation(
       if (existingSend.passwordSet === true && !password?.trim()) {
         return toMcpFormat({
           errorOutput:
-            'This Send is password protected and the password cannot be preserved on edit. Supply a new `password` with the edit, or use `remove_send_password` to remove the password deliberately.',
+            'This Send is password protected and the password cannot be preserved on edit. Ask the user for the password to set on this Send and pass it as `password`; never generate one. To remove the password deliberately, use `remove_send_password`.',
         });
       }
 

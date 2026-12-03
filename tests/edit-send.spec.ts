@@ -42,6 +42,8 @@ describe('handleEditSend password handling', () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain('remove_send_password');
+    expect(result.content[0]?.text).toContain('Ask the user for the password');
+    expect(result.content[0]?.text).toContain('never generate one');
     expect(executeCliCommandMock).toHaveBeenCalledTimes(1);
     expect(executeCliCommandMock.mock.calls[0]?.[1][0]).toBe('get');
     expect(
@@ -84,5 +86,7 @@ describe('handleEditSend password handling', () => {
   it('documents the password-protected behavior in the tool description', () => {
     expect(editSendTool.description).toContain('password protected');
     expect(editSendTool.description).toContain('remove_send_password');
+    expect(editSendTool.description).toContain('Ask the user');
+    expect(editSendTool.description).toContain('never generate one');
   });
 });
