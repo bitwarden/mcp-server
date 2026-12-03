@@ -3,11 +3,15 @@ import fs from 'fs';
 import path from 'path';
 
 const root = path.resolve(__dirname, '..');
-const workflow = fs.readFileSync(
-  path.join(root, '.github/workflows/build.yml'),
-  'utf8',
-);
+const workflowsDir = path.join(root, '.github/workflows');
+const workflow = fs.readFileSync(path.join(workflowsDir, 'build.yml'), 'utf8');
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const allWorkflows = fs
+  .readdirSync(workflowsDir)
+  .filter((f) => /\.ya?ml$/.test(f))
+  .map(
+    (f) => [f, fs.readFileSync(path.join(workflowsDir, f), 'utf8')] as const,
+  );
 
 /** Splits the `jobs:` section into job blocks keyed by job id (2-space keys). */
 function parseJobs(text: string): Record<string, string> {
@@ -27,95 +31,108 @@ function parseJobs(text: string): Record<string, string> {
   return jobs;
 }
 
-const jobs = parseJobs(workflow);
+/** Splits a job block into its steps, each starting with its `name:` value. */
 const steps = (block: string): string[] =>
-  block
-    .split(/^ {6}- name:/m)
-    .slice(1)
-    .map((s) => s);
-const isPublisher = (block: string): boolean => /packages:\s*write/.test(block);
+  block.split(/^ {6}- name:/m).slice(1);
 
-describe('build.yml job split (VULN-1365)', () => {
-  const publishers = Object.entries(jobs).filter(([, b]) => isPublisher(b));
-  const nonPublishers = Object.entries(jobs).filter(([, b]) => !isPublisher(b));
+const jobs = parseJobs(workflow);
+const build = jobs['build'] ?? '';
+const publish = jobs['publish'] ?? '';
 
-  it('has exactly one job holding packages: write and at least one other job', () => {
-    expect(publishers).toHaveLength(1);
-    expect(nonPublishers.length).toBeGreaterThanOrEqual(1);
+describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
+  it('has a build job and a publish job', () => {
+    expect(Object.keys(jobs)).toEqual(
+      expect.arrayContaining(['build', 'publish']),
+    );
   });
 
-  it('has no workflow-level packages: write', () => {
-    const header = workflow.slice(0, workflow.indexOf('\njobs:'));
-    expect(header).not.toMatch(/packages:\s*write/);
-  });
-
-  describe('criterion 1: PR/dispatch job', () => {
-    it.each(nonPublishers)(
-      '%s has no ghcr login, push or signing, and keeps id-token: write for Aikido only',
-      (_name, block) => {
-        expect(block).not.toMatch(/docker\/login-action/);
-        expect(block).not.toMatch(/ghcr\.io/);
-        expect(block).not.toMatch(/cosign/);
-        expect(block).not.toMatch(/push:\s*true/);
-        expect(block).toMatch(/id-token:\s*write/);
-        expect(block).toMatch(/setup-aikido-endpoint-protection/);
-        expect(block).toMatch(/push:\s*false/);
+  describe('no workflow in this repo can write to a registry', () => {
+    it.each(allWorkflows)(
+      '%s has no packages: write, registry login, or cosign signing',
+      (_file, text) => {
+        expect(text).not.toMatch(/packages:\s*write/);
+        expect(text).not.toMatch(/docker\/login-action/);
+        expect(text).not.toMatch(/cosign sign/);
+        expect(text).not.toMatch(/push:\s*true/);
       },
     );
+  });
 
-    it('does not gate the build job to main (it runs on PRs and dispatch)', () => {
-      const block = nonPublishers[0]![1];
-      expect(block).not.toMatch(/^\s{4}if:/m);
+  describe('build job', () => {
+    it('runs on every trigger (no job-level if:)', () => {
+      expect(build).not.toMatch(/^ {4}if:/m);
+    });
+
+    it('validates the Docker build without pushing', () => {
+      expect(build).toMatch(/docker\/build-push-action/);
+      expect(build).toMatch(/push:\s*false/);
+    });
+
+    it('keeps id-token: write only for the Aikido Endpoint Protection login', () => {
+      expect(build).toMatch(/id-token:\s*write/);
+      expect(build).toMatch(/setup-aikido-endpoint-protection/);
+    });
+
+    it('keeps the mcp-server-<version> artifact the release handler downloads', () => {
+      expect(build).toMatch(
+        /name:\s*mcp-server-\$\{\{\s*steps\.retrieve-package-version\.outputs\.package_version\s*\}\}/,
+      );
     });
   });
 
-  describe('criterion 2: publishing job', () => {
-    const pub = publishers[0]![1];
+  describe('publish job', () => {
+    const publishSteps = steps(publish);
+    const stepIndex = (pattern: RegExp): number =>
+      publishSteps.findIndex((s) => pattern.test(s));
 
-    it('runs only for push on refs/heads/main', () => {
-      expect(pub).toMatch(
+    it('runs only for a push to refs/heads/main', () => {
+      expect(publish).toMatch(
         /^ {4}if:.*github\.event_name == 'push'.*github\.ref == 'refs\/heads\/main'/m,
       );
     });
 
-    it('is bound to a GitHub environment', () => {
-      expect(pub).toMatch(/^ {4}environment:\s*\S+/m);
+    it('is bound to the main-only mcp-server-publish environment', () => {
+      expect(publish).toMatch(/^ {4}environment:\s*mcp-server-publish\s*$/m);
     });
 
-    it('logs in to ghcr, pushes, and signs', () => {
-      expect(pub).toMatch(/docker\/login-action/);
-      expect(pub).toMatch(/push:\s*true/);
-      expect(pub).toMatch(/cosign sign/);
+    it('runs no npm install or build on the runner', () => {
+      expect(publish).not.toMatch(/npm\s+(ci|install|i|run\s+build)\b/);
     });
 
-    it('is the only job that signs or pushes', () => {
-      for (const [, block] of nonPublishers) {
-        expect(block).not.toMatch(/cosign sign/);
-        expect(block).not.toMatch(/push:\s*true/);
-      }
-    });
-  });
-
-  describe('criterion 3: publishing job runs no host npm build', () => {
-    const pub = publishers[0]![1];
-
-    it('has no npm ci, npm install or npm run build step', () => {
-      expect(pub).not.toMatch(/npm\s+(ci|install|i|run\s+build)\b/);
-    });
-
-    it('builds the image with docker/build-push-action from the Dockerfile', () => {
-      const buildStep = steps(pub).find((s) =>
-        /docker\/build-push-action/.test(s),
-      );
+    it('builds the image from the Dockerfile as an OCI archive', () => {
+      const buildStep = publishSteps[stepIndex(/docker\/build-push-action/)];
       expect(buildStep).toBeDefined();
       expect(buildStep).toMatch(/file:\s*Dockerfile/);
+      expect(buildStep).toMatch(/outputs:\s*type=oci,dest=mcp-server\.tar/);
+    });
+
+    it('uploads the archive under the name deploy downloads', () => {
+      const uploadStep = publishSteps[stepIndex(/actions\/upload-artifact/)];
+      expect(uploadStep).toBeDefined();
+      expect(uploadStep).toMatch(/name:\s*mcp-server-image\s*$/m);
+      expect(uploadStep).toMatch(/path:\s*mcp-server\.tar\s*$/m);
+    });
+
+    it('triggers publish-mcp-server-dev-image after the upload', () => {
+      const upload = stepIndex(/actions\/upload-artifact/);
+      const trigger = stepIndex(/bitwarden\/gh-actions\/trigger-actions@main/);
+      expect(trigger).toBeGreaterThan(upload);
+      expect(publishSteps[trigger]).toMatch(
+        /task:\s*publish-mcp-server-dev-image\s*$/m,
+      );
     });
   });
 
-  describe('criterion 4: README cosign verify docs', () => {
-    it('documents the identity pinned to the publishing workflow on main', () => {
+  describe('README cosign verify docs', () => {
+    it('documents the identity that signs released versions', () => {
       expect(readme).toMatch(
-        /--certificate-identity\s+https:\/\/github\.com\/bitwarden\/mcp-server\/\.github\/workflows\/build\.yml@refs\/heads\/main/,
+        /--certificate-identity\s+https:\/\/github\.com\/bitwarden\/deploy\/\.github\/workflows\/release-mcp-server\.yml@refs\/heads\/main/,
+      );
+    });
+
+    it('documents the identity that signs :dev', () => {
+      expect(readme).toMatch(
+        /--certificate-identity\s+https:\/\/github\.com\/bitwarden\/deploy\/\.github\/workflows\/publish-mcp-server-dev-image\.yml@refs\/heads\/main/,
       );
     });
 
@@ -124,25 +141,10 @@ describe('build.yml job split (VULN-1365)', () => {
         /--certificate-oidc-issuer\s+https:\/\/token\.actions\.githubusercontent\.com/,
       );
     });
-  });
 
-  describe('criterion 5: downstream contract', () => {
-    it('keeps the mcp-server-<version> artifact upload', () => {
-      expect(workflow).toMatch(/actions\/upload-artifact/);
-      expect(workflow).toMatch(
-        /name:\s*mcp-server-\$\{\{\s*steps\.retrieve-package-version\.outputs\.package_version\s*\}\}/,
-      );
-    });
-
-    it('keeps the :dev and :dev-<short sha> tags pushed from the main-only job', () => {
-      const pub = publishers[0]![1];
-      expect(pub).toMatch(/\$\{_IMAGE_NAME\}:dev,/);
-      expect(pub).toMatch(/\$\{_IMAGE_NAME\}:dev-\$\{SHORT_SHA\}/);
-    });
-
-    it('keeps the ghcr.io/bitwarden/mcp-server image name', () => {
-      expect(workflow).toMatch(
-        /_IMAGE_NAME:\s*ghcr\.io\/bitwarden\/mcp-server/,
+    it("does not list this repo's build.yml as a signing identity", () => {
+      expect(readme).not.toMatch(
+        /bitwarden\/mcp-server\/\.github\/workflows\/build\.yml@refs\/heads\/main/,
       );
     });
   });
