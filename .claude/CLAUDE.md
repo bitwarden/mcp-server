@@ -164,14 +164,19 @@ The `validateFilePath()` function provides defense-in-depth protection against p
 
 1. **Null byte rejection** - Blocks null byte injection
 2. **Protocol filtering** - Rejects URL schemes (file://, http://, etc.) but allows Windows drive letters
-3. **UNC path blocking** - Prevents network share access (\\server\share)
+3. **Leading backslash blocking** - Rejects paths starting with `\\` or a single `\`
 4. **Iterative URL decoding** - Handles multiple encoding layers (max 5 iterations)
 5. **Unicode normalization** - Converts fullwidth characters and variants to canonical form (NFC)
    - **Raw/decoded mismatch rejection** - If decoding or normalization changed the path at all, it is rejected. `bw` receives the raw string and the filesystem does not decode it, so the validated form must be identical to the form used.
 6. **Pattern matching** - Detects traversal sequences (../, ..\, etc.)
 7. **Unicode lookalike detection** - Blocks alternative slash characters (U+2215, U+FF0F, etc.)
-8. **Path canonicalization** - Resolves to absolute paths and follows symlinks via `fs.realpathSync.native()`. Both the candidate path and every `BW_ALLOWED_DIRECTORIES` entry are canonicalized before the prefix check, so a symlink inside the allowlist cannot smuggle in a file whose real path is outside it. Non-existent path segments fall back to lexical resolution against the longest existing ancestor.
-9. **Allowlist validation** - Only permits files within `BW_ALLOWED_DIRECTORIES`
+8. **UNC/device rejection** - After lexical resolution with Windows semantics on every platform, rejects `\\host\share`, `//host/share`, `/\host\share` and `//?/UNC/...` spellings. No filesystem call has been made on the path at this point.
+9. **Allowlist presence** - If `BW_ALLOWED_DIRECTORIES` is unset or empty, every path is rejected (fail-closed)
+10. **Lexical allowlist check** - The lexically resolved path must lie under an allowlist entry before any filesystem access. A path outside the allowlist is never touched on disk.
+11. **Symlink-component refusal** - Each existing component below the allowlist entry is inspected with `lstat`/`readlink` before any `realpath` call. Any symlink or junction component is refused, and a link whose target is a UNC or device path is refused without being followed, so no `realpath` call can reach an SMB target. An allowlist entry that is itself a symlink, or sits under one (macOS `/tmp` -> `/private/tmp`), is accepted.
+12. **Dangling-symlink handling** - A link whose target does not exist is judged by its target and rejected, never treated as a not-yet-created file
+13. **Canonicalization and allowlist re-check** - Only after steps 10 to 12 is the path resolved with `fs.realpathSync.native()` and compared against the canonicalized allowlist entries. A not-yet-created target resolves lexically against its longest existing ancestor.
+14. **Staged access** - `bw` never receives the validated string to reopen by name. Uploads (`create_attachment`, `create_file_send`) open the validated file with `O_NOFOLLOW`, verify its inode and real path, copy it into a fresh user-only (0700) staging directory, and give `bw` the staged path. Downloads (`get attachment`) run with `bw` writing into a staging directory, then the server validates the resulting name and target and moves the file into the requested directory with `O_EXCL|O_NOFOLLOW` to a temporary name and a rename. `output` for `get` is a directory ending in a separator. Staging directories are removed on success and on failure.
 
 **Environment Configuration**:
 
@@ -193,11 +198,15 @@ set BW_ALLOWED_DIRECTORIES=C:/Users/YourName/Documents,C:/Temp/Bitwarden
 - Alternative Unicode slashes (U+2215, U+2044, U+29F8, etc.)
 - Space-injection bypasses (`. ./. ./`)
 - Protocol-based attacks (`file:///etc/passwd`)
-- UNC path variants (`\localhost\c$`)
+- UNC path variants in every spelling (`\\host\share`, `//host/share`, `/\host\share`, `//?/UNC/host/share`, `\localhost\c$`), rejected before any filesystem call
+- UNC or device symlink and junction targets inside the allowlist (an existing link to `\\host\share` is refused and never followed, so no SMB connection or NetNTLMv2 leak)
 - Overlong UTF-8 encoding
 - Mixed encoding techniques
-- Symlink-based escapes (a symlink inside the allowlist whose target is outside it)
+- Symlink-based escapes (a symlink inside the allowlist whose target is outside it), including any symlink component below the allowlist entry
+- Dangling symlinks (judged by target, rejected)
 - Encoded or non-NFC paths whose decoded form differs from the raw path passed to `bw`
+- Check-then-use races (a validated file swapped for a symlink before `bw` opens it): `bw` reads a staged copy and writes into a staging directory, and the server moves the result with `O_EXCL|O_NOFOLLOW`, so a substituted link is never followed
+- Attachment downloads written through a symlink in the target directory (`{dir}/{name}` pointing outside the allowlist)
 
 ### Security Rules
 
