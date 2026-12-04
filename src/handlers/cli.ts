@@ -203,7 +203,9 @@ async function findAttachment(
       typeof (a as AttachmentRef).fileName === 'string',
   );
   let matches = candidates.filter(
-    (a) => a.id === id || a.fileName.toLowerCase().includes(id.toLowerCase()),
+    (a) =>
+      a.id.toLowerCase() === id.toLowerCase() ||
+      a.fileName.toLowerCase().includes(id.toLowerCase()),
   );
   const exactMatches = matches.filter(
     (a) => a.fileName.toLowerCase() === id.toLowerCase(),

@@ -274,6 +274,25 @@ describe('bw reads and writes only the file the server validated', () => {
       expectNoStagingLeft();
     });
 
+    it('should match an attachment id in any case, as bw does', async () => {
+      configure({
+        attachments: [{ id: 'att-1', fileName: 'report.pdf' }],
+        content: 'attachment-bytes',
+      });
+      const target = path.join(allowedDir, 'report.pdf');
+
+      const result = await download(allowedDir + path.sep, 'ATT-1');
+
+      expect(result.isError).toBe(false);
+      expect(fs.readFileSync(target, 'utf8')).toBe('attachment-bytes');
+      expect(attachmentDownloads()[0]!.slice(0, 3)).toEqual([
+        'get',
+        'attachment',
+        'att-1',
+      ]);
+      expectNoStagingLeft();
+    });
+
     it('should report an attachment the item does not have without downloading', async () => {
       configure({ attachmentName: 'other.pdf', content: 'attachment-bytes' });
 
