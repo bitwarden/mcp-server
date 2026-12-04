@@ -18,15 +18,24 @@ function isUncOrDevicePath(filePath: string): boolean {
   return /^[\\/]{2}/.test(filePath);
 }
 
+/** Path separators of the platform the server runs on. */
+const SEPARATORS = path.sep === '\\' ? /[\\/]+/ : /\/+/;
+
 /**
- * Canonicalize a filesystem path by resolving symbolic links.
+ * Canonicalize an absolute filesystem path by resolving symbolic links.
  *
- * Uses fs.realpathSync.native() when the path resolves. Otherwise each
- * missing component is judged individually: a component that is absent keeps
- * its name (e.g. a not-yet-created download target), while a component that
- * exists as a symlink is replaced by its target, because writing through a
- * dangling link creates the file at the target rather than at the link.
- * Anything else that cannot be resolved throws, so the caller rejects it.
+ * Each component is inspected with lstat before anything follows it. A
+ * symlink or junction is read with readlink and its target judged by
+ * resolveLinkTarget, which refuses UNC and device targets, so no realpath
+ * call or other link-following call ever reaches such a target. Once a
+ * prefix holds no links, fs.realpathSync.native() only normalizes its
+ * spelling (case, 8.3 names).
+ *
+ * A missing component keeps its name, along with everything after it (e.g. a
+ * not-yet-created download target). A dangling symlink is replaced by its
+ * target, because writing through it creates the file at the target rather
+ * than at the link. Anything else that cannot be resolved throws, so the
+ * caller rejects it.
  *
  * `budget` is shared across the whole resolution so the total number of
  * links followed is bounded, as the kernel bounds it per lookup.
@@ -35,39 +44,79 @@ function canonicalizePath(
   filePath: string,
   budget = { hops: MAX_SYMLINK_HOPS },
 ): string {
-  try {
-    return fs.realpathSync.native(filePath);
-  } catch {
-    // Resolved component by component below.
-  }
+  const { root } = path.parse(filePath);
+  const parts = filePath
+    .slice(root.length)
+    .split(SEPARATORS)
+    .filter((part) => part !== '' && part !== '.');
 
-  const parent = path.dirname(filePath);
-  if (parent === filePath) {
-    return filePath;
-  }
-
-  const linkDir = canonicalizePath(parent, budget);
-  const candidate = path.join(linkDir, path.basename(filePath));
-
-  let stats: fs.Stats;
-  try {
-    stats = fs.lstatSync(candidate);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return candidate;
+  // `current` never contains a link component, so `..` is applied to it
+  // physically by taking its parent.
+  let current = root;
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!;
+    if (part === '..') {
+      current = path.dirname(current);
+      continue;
     }
-    throw error;
+
+    const next = path.join(current, part);
+    let stats: fs.Stats;
+    try {
+      stats = fs.lstatSync(next);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return path.join(
+          fs.realpathSync.native(current),
+          ...parts.slice(index),
+        );
+      }
+      throw error;
+    }
+
+    if (!stats.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    if (budget.hops <= 0) {
+      throw new Error('Too many levels of symbolic links');
+    }
+    budget.hops -= 1;
+    current = resolveLinkTarget(current, fs.readlinkSync(next), budget);
   }
 
-  if (!stats.isSymbolicLink()) {
-    throw new Error('Path exists but could not be resolved');
-  }
-  if (budget.hops <= 0) {
-    throw new Error('Too many levels of symbolic links');
-  }
-  budget.hops -= 1;
+  return fs.realpathSync.native(current);
+}
 
-  return resolveLinkTarget(linkDir, fs.readlinkSync(candidate), budget);
+/**
+ * Whether any existing component of `candidate` below `base` is a symlink or
+ * junction (Node reports both as symbolic links). Components are inspected
+ * with lstat and never followed. The walk stops at the first missing
+ * component, since nothing below it exists yet. `candidate` must lie within
+ * `base`.
+ */
+function hasLinkBelow(base: string, candidate: string): boolean {
+  const relative = path.relative(base, candidate);
+  let current = base;
+  for (const part of relative.split(path.sep)) {
+    if (part === '') {
+      continue;
+    }
+    current = path.join(current, part);
+    let stats: fs.Stats;
+    try {
+      stats = fs.lstatSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return false;
+      }
+      throw error;
+    }
+    if (stats.isSymbolicLink()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -95,9 +144,8 @@ function resolveLinkTarget(
     throw new Error('Symlink target is drive-relative');
   }
 
-  const separators = path.sep === '\\' ? /[\\/]+/ : /\/+/;
   let current = root === '' ? linkDir : path.resolve(root);
-  for (const part of target.slice(root.length).split(separators)) {
+  for (const part of target.slice(root.length).split(SEPARATORS)) {
     if (part === '' || part === '.') {
       continue;
     }
@@ -319,8 +367,10 @@ export function sanitizeApiParameters(params: unknown): unknown {
  * - Unicode normalization (NFC form)
  * - Rejection of UNC and device paths in any slash spelling
  * - Lexical allowlist check before any filesystem call on the path
- * - Path resolution to canonical form (with symlink resolution via realpath,
- *   judging dangling symlinks by their target)
+ * - Refusal of any symlink or junction below the allowlist entry, inspected
+ *   with lstat before anything follows it
+ * - Path resolution to canonical form, with links in or above an allowlist
+ *   entry read with readlink and UNC or device targets refused unfollowed
  * - Allowlist-based directory validation
  * - Protection against all known bypass techniques
  *
@@ -455,19 +505,26 @@ export function validateFilePath(filePath: string): boolean {
     // spelled either as configured or in its canonical form, before any
     // filesystem call is made on it.
     const lexicalPath = path.resolve(normalizedPath);
-    const isLexicallyAllowed = allowedDirectories.some(
-      ({ lexical, canonical }) =>
-        isWithinDirectory(lexicalPath, lexical) ||
-        isWithinDirectory(lexicalPath, canonical),
+    const entries = allowedDirectories.flatMap(({ lexical, canonical }) =>
+      [lexical, canonical].filter((entry) =>
+        isWithinDirectory(lexicalPath, entry),
+      ),
     );
-    if (!isLexicallyAllowed) {
+    if (entries.length === 0) {
       return false;
     }
 
-    // Step 11: Resolve symlinks and verify the canonical path is still under
-    // a canonical allowed directory. Lexical resolution alone does not follow
-    // symlinks, so a link inside an allowed directory could otherwise point
-    // outside it.
+    // Step 11: Refuse any symlink or junction below the allowlist entry,
+    // inspected with lstat and never followed. A link there can be swapped or
+    // retargeted after validation, and following one to a UNC target would
+    // open a connection to that host. The entry itself may be a symlink
+    // (macOS /tmp -> /private/tmp).
+    if (entries.every((entry) => hasLinkBelow(entry, lexicalPath))) {
+      return false;
+    }
+
+    // Step 12: Resolve the path and verify the canonical form is still under
+    // a canonical allowed directory.
     const resolvedPath = canonicalizePath(lexicalPath);
     return allowedDirectories.some(({ canonical }) =>
       isWithinDirectory(resolvedPath, canonical),

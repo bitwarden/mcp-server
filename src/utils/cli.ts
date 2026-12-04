@@ -129,7 +129,7 @@ export async function executeCliCommand(
         });
       });
 
-      child.on('close', (code: number) => {
+      child.on('close', (code: number | null) => {
         clearTimeout(killTimer);
         if (timedOut) {
           finish({
@@ -138,6 +138,7 @@ export async function executeCliCommand(
           return;
         }
         const result: CliResponse = {};
+        if (typeof code === 'number') result.exitCode = code;
         if (stdout) result.output = stdout.trim();
         if (stderr || code !== 0)
           result.errorOutput =
