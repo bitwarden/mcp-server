@@ -27,15 +27,14 @@ const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 // Keeps an open of a FIFO swapped in for the file from blocking.
 const O_NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
 
-const overrides: { stagingRoot?: string | undefined } = {};
-
-/** Test-only hooks. */
-export const __testable = {
-  /** Creates staging directories under `dir` instead of os.tmpdir(). */
-  setStagingRoot(dir: string | undefined): void {
-    overrides.stagingRoot = dir;
-  },
-};
+/**
+ * The directory staging directories are created in. `BW_STAGING_DIRECTORY`
+ * overrides os.tmpdir() for a `bw` that cannot see the system temp directory,
+ * such as the strictly confined snap, which has a private /tmp.
+ */
+function stagingRoot(): string {
+  return process.env['BW_STAGING_DIRECTORY'] || os.tmpdir();
+}
 
 class StagingError extends Error {}
 
@@ -47,9 +46,7 @@ class StagingError extends Error {}
 async function withStagingDirectory<T>(
   use: (dir: string) => Promise<T>,
 ): Promise<T> {
-  const dir = await fs.promises.mkdtemp(
-    path.join(overrides.stagingRoot ?? os.tmpdir(), 'bw-mcp-'),
-  );
+  const dir = await fs.promises.mkdtemp(path.join(stagingRoot(), 'bw-mcp-'));
   try {
     return await use(dir);
   } finally {

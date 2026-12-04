@@ -20,7 +20,6 @@ import { getTool } from '../src/tools/cli.js';
 import { _resetBwInvocationCacheForTests } from '../src/utils/bw-cli.js';
 import { validateFilePath } from '../src/utils/security.js';
 import {
-  __testable,
   runWithStagedDownload,
   runWithStagedUpload,
 } from '../src/utils/staging.js';
@@ -140,11 +139,11 @@ describe('bw reads and writes only the file the server validated', () => {
     process.env['BW_CLI_PATH'] = path.join(bwDir, 'fake-bw.cjs');
     process.env['BW_ALLOWED_DIRECTORIES'] = allowedDir;
     _resetBwInvocationCacheForTests();
-    __testable.setStagingRoot(stagingRoot);
+    process.env['BW_STAGING_DIRECTORY'] = stagingRoot;
   });
 
   afterEach(() => {
-    __testable.setStagingRoot(undefined);
+    delete process.env['BW_STAGING_DIRECTORY'];
     fs.rmSync(root, { recursive: true, force: true });
   });
 
