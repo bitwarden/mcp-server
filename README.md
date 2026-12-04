@@ -308,6 +308,7 @@ export NODE_ENV=development
 - **Validate all inputs** using Zod schemas (already implemented)
 - **Test with non-production data** when possible
 - **Monitor API usage** through your organization's audit logs
+- **Attachment downloads pass through the system temp directory.** The decrypted file is written to a user-only directory there before it is moved into place, and is removed when the call ends. A server stopped mid-download can leave it behind.
 - Understand the security and privacy impacts of exposing sensitive vault data to LLM and AI tools. Using a self-hosted or local LLM may be appropriate, for example.
 
 ## Verifying the container image
