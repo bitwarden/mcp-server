@@ -331,10 +331,12 @@ describe('Security - Command Injection Protection', () => {
 
     beforeEach(() => {
       // Set up a default whitelist for tests
-      // Use current working directory so relative paths work
+      // Use current working directory so relative paths work. Every entry
+      // must exist on the runner, because allowlist entries are canonicalized
+      // before any candidate is checked.
       const isWindows = process.platform === 'win32';
       const platformDirs = isWindows
-        ? 'C:/Users,D:/Projects,E:/Backup'
+        ? `C:/Users,${os.tmpdir()}`
         : '/tmp,/home/user';
       process.env['BW_ALLOWED_DIRECTORIES'] =
         `${process.cwd()},${platformDirs}`;
@@ -370,8 +372,7 @@ describe('Security - Command Injection Protection', () => {
         ? [
             // Windows absolute paths - use forward slashes or raw strings
             'C:/Users/Documents/file.pdf',
-            'D:/Projects/data.json',
-            'E:/Backup/archive.zip',
+            path.join(os.tmpdir(), 'data.json'),
           ]
         : [
             // Unix/Linux absolute paths
