@@ -11,6 +11,8 @@ export interface TokenResponse {
 export interface CliResponse {
   output?: string;
   errorOutput?: string;
+  /** The `bw` process exit code, when the process ran and exited normally. */
+  exitCode?: number;
 }
 
 export interface ApiResponse {
