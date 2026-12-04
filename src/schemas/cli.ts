@@ -115,8 +115,8 @@ export const getSchema = z
     // Item ID (required for attachment)
     itemid: z.string().optional(),
     // Directory to save an attachment in, ending in a separator (required for
-    // attachment). The file keeps its attachment name; that full path is the
-    // one validated again before anything is written.
+    // attachment). The file keeps its attachment name, which must be a plain
+    // file name; the directory is validated again before anything is written.
     output: z
       .string()
       .optional()
