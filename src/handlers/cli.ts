@@ -3,6 +3,10 @@
  */
 
 import { executeCliCommand } from '../utils/cli.js';
+import {
+  runWithStagedDownload,
+  runWithStagedUpload,
+} from '../utils/staging.js';
 import { runUnlockFlow } from '../utils/unlock.js';
 import { withValidation } from '../utils/validation.js';
 import {
@@ -132,12 +136,99 @@ export const handleGet = withValidation(getSchema, async (validatedArgs) => {
   if (itemid) {
     params.push('--itemid', itemid);
   }
-  if (output) {
-    params.push('--output', output);
+  // Only attachments are written to disk. The server looks up the
+  // attachment's name first, bw writes that one file into a private staging
+  // directory, and the server moves it into the validated output directory,
+  // so bw never opens a name under that directory itself.
+  if (object === 'attachment' && output && itemid) {
+    const attachment = await findAttachment(itemid, id);
+    if ('errorOutput' in attachment) {
+      return toMcpFormat(attachment);
+    }
+    const response = await runWithStagedDownload(
+      output,
+      attachment.fileName,
+      (stagedFile) =>
+        executeCliCommand('get', [
+          'attachment',
+          attachment.id,
+          '--itemid',
+          itemid,
+          '--output',
+          stagedFile,
+        ]),
+    );
+    return toMcpFormat(response);
   }
   const response = await executeCliCommand('get', params);
   return toMcpFormat(response);
 });
+
+interface AttachmentRef {
+  id: string;
+  fileName: string;
+}
+
+/**
+ * Finds the attachment `get attachment` means, matching as bw does (exact id,
+ * or a file name containing `id`, narrowed to an exact file name match when
+ * there are several), so the server knows its file name before bw writes
+ * anything. bw is then given that attachment's exact id.
+ */
+async function findAttachment(
+  itemid: string,
+  id: string,
+): Promise<AttachmentRef | { errorOutput: string }> {
+  if (itemid.startsWith('-')) {
+    return { errorOutput: 'Error: itemid must not start with "-"' };
+  }
+  const response = await executeCliCommand('get', ['item', itemid]);
+  if (response.exitCode !== 0 || !response.output) {
+    return {
+      errorOutput: response.errorOutput ?? `Error: item ${itemid} not found`,
+    };
+  }
+  let attachments: unknown;
+  try {
+    attachments = (JSON.parse(response.output) as { attachments?: unknown })
+      .attachments;
+  } catch {
+    return { errorOutput: 'Error: could not read the item from bw' };
+  }
+  const candidates = (Array.isArray(attachments) ? attachments : []).filter(
+    (a): a is AttachmentRef =>
+      typeof a === 'object' &&
+      a !== null &&
+      typeof (a as AttachmentRef).id === 'string' &&
+      typeof (a as AttachmentRef).fileName === 'string',
+  );
+  let matches = candidates.filter(
+    (a) =>
+      a.id.toLowerCase() === id.toLowerCase() ||
+      a.fileName.toLowerCase().includes(id.toLowerCase()),
+  );
+  const exactMatches = matches.filter(
+    (a) => a.fileName.toLowerCase() === id.toLowerCase(),
+  );
+  if (exactMatches.length === 1) {
+    matches = exactMatches;
+  }
+  const [match] = matches;
+  if (match === undefined) {
+    return { errorOutput: `Error: attachment ${id} was not found` };
+  }
+  if (matches.length > 1) {
+    return {
+      errorOutput: `Error: more than one attachment matches ${id}: ${matches
+        .map((a) => a.id)
+        .join(', ')}`,
+    };
+  }
+  if (match.id.startsWith('-')) {
+    return { errorOutput: 'Error: attachment id must not start with "-"' };
+  }
+  return match;
+}
 
 export const handleGenerate = withValidation(
   generateSchema,
@@ -771,12 +862,10 @@ export const handleCreateFileSend = withValidation(
 
     const sendJson = JSON.stringify(send);
     const encodedSend = Buffer.from(sendJson).toString('base64');
-    const response = await executeCliCommand('send', [
-      'create',
-      encodedSend,
-      '--file',
-      filePath,
-    ]);
+    // bw reads a staged copy of the validated file, never the path itself.
+    const response = await runWithStagedUpload(filePath, (stagedPath) =>
+      executeCliCommand('send', ['create', encodedSend, '--file', stagedPath]),
+    );
     return toMcpFormat(response);
   },
 );
@@ -886,13 +975,16 @@ export const handleCreateAttachment = withValidation(
   createAttachmentSchema,
   async (validatedArgs) => {
     const { filePath, itemId } = validatedArgs;
-    const response = await executeCliCommand('create', [
-      'attachment',
-      '--file',
-      filePath,
-      '--itemid',
-      itemId,
-    ]);
+    // bw reads a staged copy of the validated file, never the path itself.
+    const response = await runWithStagedUpload(filePath, (stagedPath) =>
+      executeCliCommand('create', [
+        'attachment',
+        '--file',
+        stagedPath,
+        '--itemid',
+        itemId,
+      ]),
+    );
     return toMcpFormat(response);
   },
 );

@@ -78,6 +78,17 @@ export const listSchema = z
     },
   );
 
+const OUTPUT_DIRECTORY_MESSAGE =
+  'output must be a directory ending in a separator, such as /home/user/downloads/';
+
+// Whether a path names a directory by ending in a separator. Windows also
+// accepts a backslash.
+function endsWithSeparator(path: string): boolean {
+  return (
+    path.endsWith('/') || (process.platform === 'win32' && path.endsWith('\\'))
+  );
+}
+
 // Schema for validating 'get' command parameters
 export const getSchema = z
   .object({
@@ -103,10 +114,15 @@ export const getSchema = z
     organizationid: z.string().optional(),
     // Item ID (required for attachment)
     itemid: z.string().optional(),
-    // Output directory for attachment downloads (required for attachment, must end with /)
+    // Directory to save an attachment in, ending in a separator (required for
+    // attachment). The file keeps its attachment name, which must be a plain
+    // file name; the directory is validated again before anything is written.
     output: z
       .string()
       .optional()
+      .refine((path) => !path || endsWithSeparator(path), {
+        message: OUTPUT_DIRECTORY_MESSAGE,
+      })
       .refine((path) => !path || validateFilePath(path), {
         message: 'Invalid output path: path traversal patterns are not allowed',
       }),
