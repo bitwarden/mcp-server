@@ -78,13 +78,14 @@ jobs:
     needs: build
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    environment: ghcr-publish
+    # Main-only environment that holds the trigger-actions access to bitwarden/deploy.
+    environment: mcp-server-publish
+    # No packages permission: bitwarden/deploy pushes and signs the image, and this repo has no
+    # write access to ghcr.io/bitwarden/mcp-server.
     permissions:
       contents: read
-      packages: write
-      id-token: write
-    env:
-      _IMAGE_NAME: ghcr.io/bitwarden/mcp-server
+      deployments: write
+      id-token: write # Azure OIDC login inside trigger-actions
 
     steps:
       - name: Check out repo
@@ -92,41 +93,36 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      # The OCI exporter needs the docker-container driver.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Generate image tag(s)
-        id: image-tags
-        env:
-          SHA: ${{ github.sha }}
-        run: |
-          SHORT_SHA="$(git rev-parse --short "${SHA}")"
-          echo "tags=${_IMAGE_NAME}:dev,${_IMAGE_NAME}:dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push Docker image
-        id: build-docker
+      # Builds from the Dockerfile only, so no dependency code runs on the runner in this job.
+      - name: Build image archive
         uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
         with:
           file: Dockerfile
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.image-tags.outputs.tags }}
+          provenance: false
+          outputs: type=oci,dest=mcp-server.tar
 
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      # bitwarden/deploy downloads this artifact by name from this run
+      # (publish-mcp-server-dev-image.yml), so the name and file are part of that contract.
+      - name: Upload image archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mcp-server-image
+          path: mcp-server.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
-      - name: Sign image with Cosign
-        env:
-          DIGEST: ${{ steps.build-docker.outputs.digest }}
-          TAGS: ${{ steps.image-tags.outputs.tags }}
-        run: |
-          IFS=',' read -r -a tags_array <<< "${TAGS}"
-          images=()
-          for tag in "${tags_array[@]}"; do
-            images+=("${tag}@${DIGEST}")
-          done
-          cosign sign --yes "${images[@]}"
+      # deploy checks that this run is a push to main, then pushes the image to ACR as
+      # :dev-<short sha> and to ghcr.io/bitwarden/mcp-server:dev, signed with this commit's SHA.
+      - name: Trigger image publish in bitwarden/deploy
+        uses: bitwarden/gh-actions/trigger-actions@main
+        with:
+          azure_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
+          task: publish-mcp-server-dev-image
