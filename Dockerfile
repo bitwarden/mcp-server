@@ -2,10 +2,13 @@ FROM node:24-alpine AS dependencies
 
 WORKDIR /app
 
-COPY package.json package-lock.json tsconfig.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 
-RUN npm ci --ignore-scripts --omit-dev
-RUN npm install --ignore-scripts @bitwarden/cli@2026.9.0
+# Corepack installs the exact pnpm version and hash pinned in package.json's packageManager field.
+RUN corepack enable
+
+RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm add --ignore-scripts @bitwarden/cli@2026.9.0
 
 FROM dependencies AS builder
 
@@ -13,7 +16,7 @@ WORKDIR /app
 
 COPY . .
 
-RUN npm run build
+RUN pnpm run build
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot AS release
 

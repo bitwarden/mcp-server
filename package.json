@@ -50,10 +50,11 @@
     "lint": "eslint . --cache --cache-strategy content && prettier --check .",
     "lint:fix": "eslint . --cache --cache-strategy content --fix",
     "build": "tsc && shx chmod +x dist/*.js",
-    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
+    "inspect": "mcp-inspector node dist/index.js",
     "test": "jest --silent",
     "test:watch": "jest --watch",
-    "test:run": "npm run test",
+    "test:run": "pnpm run test",
     "check-exports": "node -e \"require('./dist/index.js')\""
-  }
+  },
+  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
 }

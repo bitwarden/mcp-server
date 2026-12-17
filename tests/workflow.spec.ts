@@ -58,6 +58,53 @@ describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
     );
   });
 
+  describe('pnpm is installed through Corepack (PM-49318)', () => {
+    it.each(allWorkflows)(
+      '%s does not install pnpm outside Corepack',
+      (_file, text) => {
+        expect(text).not.toMatch(/pnpm\/action-setup/);
+        expect(text).not.toMatch(/npm\s+(i|install)\s+(-g|--global)\s+pnpm/);
+      },
+    );
+
+    it.each(allWorkflows)(
+      '%s runs every pnpm install with --frozen-lockfile',
+      (_file, text) => {
+        for (const line of text.match(/pnpm\s+install\b.*/g) ?? []) {
+          expect(line).toMatch(/--frozen-lockfile/);
+        }
+      },
+    );
+
+    const testWorkflow = fs.readFileSync(
+      path.join(workflowsDir, 'test.yml'),
+      'utf8',
+    );
+    it.each([
+      ['build.yml', build],
+      ['test.yml', parseJobs(testWorkflow)['testing'] ?? ''],
+    ])(
+      '%s enables Corepack after setup-node and Aikido, before pnpm install, with no cache',
+      (_file, block) => {
+        const jobSteps = steps(block);
+        const index = (pattern: RegExp): number =>
+          jobSteps.findIndex((s) => pattern.test(s));
+        const setupNode = index(/actions\/setup-node/);
+        const aikido = index(/setup-aikido-endpoint-protection/);
+        const corepack = index(
+          /corepack enable && corepack prepare --activate/,
+        );
+        const install = index(/pnpm install --frozen-lockfile/);
+        expect(setupNode).toBeGreaterThanOrEqual(0);
+        expect(corepack).toBeGreaterThan(setupNode);
+        expect(corepack).toBeGreaterThan(aikido);
+        expect(install).toBeGreaterThan(corepack);
+        expect(block).toMatch(/package-manager-cache:\s*false/);
+        expect(block).not.toMatch(/actions\/cache/);
+      },
+    );
+  });
+
   describe('build job', () => {
     it('runs on every trigger (no job-level if:)', () => {
       expect(build).not.toMatch(/^ {4}if:/m);
@@ -95,8 +142,8 @@ describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
       expect(publish).toMatch(/^ {4}environment:\s*mcp-server-publish\s*$/m);
     });
 
-    it('runs no npm install or build on the runner', () => {
-      expect(publish).not.toMatch(/npm\s+(ci|install|i|run\s+build)\b/);
+    it('runs no npm or pnpm install or build on the runner', () => {
+      expect(publish).not.toMatch(/p?npm\s+(ci|install|i|run\s+build)\b/);
     });
 
     it('builds the image from the Dockerfile as an OCI archive', () => {

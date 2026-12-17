@@ -576,9 +576,9 @@ describe('sanitizeInput', () => {
 ### Running Tests
 
 ```bash
-npm test                  # Run all tests with coverage
-npm run test:watch        # Watch mode for TDD
-npm test -- security      # Run specific test file
+pnpm test                 # Run all tests with coverage
+pnpm run test:watch       # Watch mode for TDD
+pnpm test security        # Run specific test file
 ```
 
 ### Test Environment
@@ -703,7 +703,7 @@ Follow [Bitwarden Code Style Guidelines](https://contributing.bitwarden.com/cont
 
 ### Pre-commit Hooks
 
-Husky automatically runs on staged files:
+Husky runs `pnpm exec lint-staged` on staged files:
 
 - Prettier formatting
 - ESLint fixing
@@ -711,16 +711,27 @@ Husky automatically runs on staged files:
 ### Manual Checks
 
 ```bash
-npm run lint        # Check for issues
-npm run lint:fix    # Auto-fix issues
+pnpm run lint       # Check for issues
+pnpm run lint:fix   # Auto-fix issues
 ```
+
+## Package Management
+
+The repo uses pnpm, installed only through Corepack (`corepack enable`). The `packageManager` field in `package.json` pins the version and its sha512 hash. Corepack enforces that pin on workstations, in CI, and in the Dockerfile.
+
+- **Never** install pnpm globally through npm or through a third-party pnpm setup action. Changing the pinned pnpm version requires AppSec sign-off.
+- `pnpm install --frozen-lockfile` is used everywhere outside local development (CI workflows, Dockerfile). `pnpm-lock.yaml` is the only lockfile; do not reintroduce `package-lock.json`.
+- CI does not cache the pnpm store. Every download must go through the Aikido Endpoint Protection proxy. The Corepack step runs after the Aikido step for the same reason.
+- Dependency lifecycle scripts are denied by default. Every decision is recorded in `pnpm-workspace.yaml` under `allowBuilds`, with a justification comment. Do not set an entry to `true` without review.
+- pnpm's strict `node_modules` layout means every package imported by code, config, or tests must be declared in `package.json`. No phantom dependencies; do not enable `shamefully-hoist` or `node-linker=hoisted`.
+- Do not commit an `.npmrc` (no `tokenHelper` or `${VAR}` interpolation).
 
 ## Deployment
 
 ### Building
 
 ```bash
-npm run build
+pnpm run build
 # Compiles TypeScript to dist/
 # Makes dist/index.js executable
 ```

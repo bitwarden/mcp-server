@@ -141,11 +141,12 @@ To enable organization administration features, add API credentials:
 
 #### Option 2: Locally Built and Referenced
 
-Requires that this repository be checked out locally. Once that's done:
+Requires that this repository be checked out locally, plus Node.js 24 (see `.nvmrc`) with [Corepack](https://nodejs.org/api/corepack.html) enabled. Corepack installs the exact pnpm version pinned in `package.json`. Once that's done:
 
 ```bash
-npm install
-npm run build
+corepack enable
+pnpm install
+pnpm run build
 ```
 
 Then reference the built `dist/index.js` file from Claude desktop:
@@ -235,17 +236,20 @@ Once configured, you can interact with Bitwarden through your AI assistant:
 ```bash
 git clone https://github.com/bitwarden/mcp-server.git
 cd mcp-server
-npm install
+corepack enable   # installs the pnpm version pinned in package.json
+pnpm install
 ```
+
+This repository uses [pnpm](https://pnpm.io/) through Corepack. Do not install pnpm globally with npm. Dependency lifecycle scripts are denied by default; any exception is recorded in `pnpm-workspace.yaml` under `allowBuilds`.
 
 ### Commands
 
 ```bash
-npm run build        # Compile TypeScript
-npm test             # Run test suite
-npm run lint         # Check code style
-npm run lint:fix     # Auto-fix linting issues
-npm run inspect      # Test with MCP Inspector
+pnpm run build       # Compile TypeScript
+pnpm test            # Run test suite
+pnpm run lint        # Check code style
+pnpm run lint:fix    # Auto-fix linting issues
+pnpm run inspect     # Test with MCP Inspector
 ```
 
 ### Testing with MCP Inspector
@@ -253,8 +257,8 @@ npm run inspect      # Test with MCP Inspector
 The MCP Inspector provides an interactive testing environment:
 
 ```bash
-npm run build
-npm run inspect
+pnpm run build
+pnpm run inspect
 ```
 
 This opens a web interface where you can:
@@ -277,19 +281,19 @@ The project includes Jest unit tests covering validation, CLI commands, and core
 
 ```bash
 # Run all tests
-npm test
+pnpm test
 
 # Run tests in watch mode
-npm run test:watch
+pnpm run test:watch
 
 # Run tests with coverage
-npm test -- --coverage
+pnpm test --coverage
 
 # Run specific test file
-npm test validation.spec.ts
+pnpm test validation.spec.ts
 
 # Run tests matching a pattern
-npm test -- --testNamePattern="validation"
+pnpm test --testNamePattern="validation"
 ```
 
 ### Debugging
