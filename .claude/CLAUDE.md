@@ -720,8 +720,9 @@ pnpm run lint:fix   # Auto-fix issues
 The repo uses pnpm, installed only through Corepack (`corepack enable`). The `packageManager` field in `package.json` pins the version and its sha512 hash. Corepack enforces that pin on workstations, in CI, and in the Dockerfile.
 
 - **Never** install pnpm globally through npm or through a third-party pnpm setup action. Changing the pinned pnpm version requires AppSec sign-off.
-- `pnpm install --frozen-lockfile` is used everywhere outside local development (CI workflows, Dockerfile). `pnpm-lock.yaml` is the only lockfile; do not reintroduce `package-lock.json`.
+- `pnpm install --frozen-lockfile` is used everywhere outside local development (CI workflows, Dockerfile). `pnpm-lock.yaml` is the only lockfile format; do not reintroduce `package-lock.json`.
 - CI does not cache the pnpm store. Every download must go through the Aikido Endpoint Protection proxy. The Corepack step runs after the Aikido step for the same reason.
+- The Bitwarden CLI bundled in the Docker image is a separate project in `docker/bw-cli/`, with its own `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`, so its dependency tree is locked too. The Dockerfile installs it with `--frozen-lockfile` and sets `BW_CLI_PATH` to its JS entry point. Change the CLI version there, not in the Dockerfile.
 - Dependency lifecycle scripts are denied by default. Every decision is recorded in `pnpm-workspace.yaml` under `allowBuilds`, with a justification comment. Do not set an entry to `true` without review.
 - pnpm's strict `node_modules` layout means every package imported by code, config, or tests must be declared in `package.json`. No phantom dependencies; do not enable `shamefully-hoist` or `node-linker=hoisted`.
 - Do not commit an `.npmrc` (no `tokenHelper` or `${VAR}` interpolation).

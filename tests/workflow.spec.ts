@@ -105,6 +105,45 @@ describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
     );
   });
 
+  describe('Dockerfile installs only from lockfiles (PM-49318)', () => {
+    const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+    const runLines = dockerfile.match(/^RUN .*/gm) ?? [];
+
+    it('runs every pnpm install with --frozen-lockfile', () => {
+      const installs = runLines.filter((l) => /pnpm\b.*\binstall\b/.test(l));
+      expect(installs.length).toBeGreaterThan(0);
+      for (const line of installs) {
+        expect(line).toMatch(/--frozen-lockfile/);
+      }
+    });
+
+    it('does not resolve packages without a lockfile', () => {
+      for (const line of runLines) {
+        expect(line).not.toMatch(/(?<!p)\bnpm\s+(add|i|install|ci)\b/);
+        expect(line).not.toMatch(/pnpm\b.*\b(add|dlx)\b/);
+      }
+    });
+
+    it('locks the bundled Bitwarden CLI in docker/bw-cli', () => {
+      const cliDir = path.join(root, 'docker/bw-cli');
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(cliDir, 'package.json'), 'utf8'),
+      ) as { dependencies?: Record<string, string>; packageManager?: string };
+      const rootPkg = JSON.parse(
+        fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+      ) as { packageManager?: string };
+      expect(pkg.dependencies?.['@bitwarden/cli']).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(pkg.packageManager).toBe(rootPkg.packageManager);
+      expect(fs.existsSync(path.join(cliDir, 'pnpm-lock.yaml'))).toBe(true);
+      expect(fs.existsSync(path.join(cliDir, 'pnpm-workspace.yaml'))).toBe(
+        true,
+      );
+      expect(dockerfile).toMatch(
+        /^ENV BW_CLI_PATH=\/app\/bw-cli\/node_modules\/@bitwarden\/cli\/build\/bw\.js$/m,
+      );
+    });
+  });
+
   describe('build job', () => {
     it('runs on every trigger (no job-level if:)', () => {
       expect(build).not.toMatch(/^ {4}if:/m);

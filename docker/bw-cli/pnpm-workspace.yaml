@@ -1,0 +1,8 @@
+# Separate workspace root so this project keeps its own lockfile and is not
+# pulled into the repository root workspace.
+#
+# Dependency lifecycle scripts are denied by default. Every entry here is an
+# explicit, reviewed decision; do not set a package to true without justification.
+allowBuilds:
+    # postinstall only prints a funding banner; core-js works without it.
+    "core-js": false
