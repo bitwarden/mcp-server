@@ -42,7 +42,7 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ steps.retrieve-node-version.outputs.node_version }}
-          # A restored npm cache would let npm ci skip the Aikido proxy.
+          # A restored package cache would let pnpm skip the Aikido proxy.
           package-manager-cache: false
 
       - name: Set up Aikido Endpoint Protection
@@ -52,11 +52,16 @@ jobs:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
 
+      # Corepack installs the exact pnpm version and hash pinned in package.json's packageManager
+      # field. It runs after the Aikido step so the pnpm download also goes through the proxy.
+      - name: Set up pnpm
+        run: corepack enable && corepack prepare --activate
+
       - name: Install Node dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Build
-        run: npm run build
+        run: pnpm run build
 
       - name: Upload archive to GitHub
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
