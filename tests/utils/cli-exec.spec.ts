@@ -49,6 +49,16 @@ describe('executeCliCommand child lifecycle', () => {
     expect(res.errorOutput).toBeUndefined();
   });
 
+  it('reports the exit code alongside stderr', async () => {
+    fakeBw(`process.stderr.write('warning');process.stdout.write('ok');`);
+    const ok = await executeCliCommand('status', []);
+    expect(ok).toEqual({ output: 'ok', errorOutput: 'warning', exitCode: 0 });
+
+    fakeBw(`process.stderr.write('failed');process.exit(3);`);
+    const failed = await executeCliCommand('status', []);
+    expect(failed).toEqual({ errorOutput: 'failed', exitCode: 3 });
+  });
+
   it('kills a child that never exits and reports the bound', async () => {
     fakeBw(`${recordPid()}setInterval(()=>{},1000);`);
     __testable.setTimeoutMs(500);
