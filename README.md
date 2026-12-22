@@ -240,7 +240,7 @@ corepack enable   # installs the pnpm version pinned in package.json
 pnpm install
 ```
 
-This repository uses [pnpm](https://pnpm.io/) through Corepack. Do not install pnpm globally with npm. Dependency lifecycle scripts are denied by default; any exception is recorded in `pnpm-workspace.yaml` under `allowBuilds`. Only package versions published at least 7 days ago are installed (`minimumReleaseAge`).
+This repository uses [pnpm](https://pnpm.io/) through Corepack. Do not install pnpm globally with npm. Dependency lifecycle scripts are denied by default; any exception is recorded in `pnpm-workspace.yaml` under `allowBuilds`.
 
 ### Commands
 

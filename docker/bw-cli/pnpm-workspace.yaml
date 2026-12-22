@@ -6,6 +6,3 @@
 allowBuilds:
     # postinstall only prints a funding banner; core-js works without it.
     "core-js": false
-
-# Only install versions published at least 7 days ago.
-minimumReleaseAge: 10080
