@@ -1,0 +1,9 @@
+# Dependency lifecycle scripts are denied by default. Every entry here is an
+# explicit, reviewed decision; do not set a package to true without justification.
+allowBuilds:
+    # postinstall (scripts/install-clients.mjs) only installs client deps in a
+    # source checkout and exits early when installed under node_modules.
+    "@modelcontextprotocol/inspector": false
+
+# Only install versions published at least 7 days ago.
+minimumReleaseAge: 10080

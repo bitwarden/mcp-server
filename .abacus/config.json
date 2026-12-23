@@ -1,8 +1,8 @@
 {
   "abacus_version": 1,
   "default_branch": "main",
-  "gate": "npm run lint && npm test",
-  "fast_check": "npm run lint",
+  "gate": "pnpm run lint && pnpm test",
+  "fast_check": "pnpm run lint",
   "fix_rounds": {
     "lite": 1,
     "full": 2

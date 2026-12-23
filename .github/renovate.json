@@ -1,17 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>bitwarden/renovate-config"],
-  "enabledManagers": ["dockerfile", "github-actions", "npm", "custom.regex"],
-  "customManagers": [
-    {
-      "customType": "regex",
-      "managerFilePatterns": ["**/Dockerfile"],
-      "matchStrings": ["@bitwarden/cli@(?<currentValue>[^\\s'\"]+)"],
-      "depNameTemplate": "@bitwarden/cli",
-      "datasourceTemplate": "npm",
-      "versioningTemplate": "loose"
-    }
-  ],
+  "enabledManagers": ["dockerfile", "github-actions", "npm"],
   "packageRules": [
     {
       "groupName": "dockerfile minor",
@@ -27,6 +17,10 @@
       "groupName": "npm minor",
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "groupName": "bundled Bitwarden CLI",
+      "matchFileNames": ["docker/bw-cli/package.json"]
     }
   ]
 }

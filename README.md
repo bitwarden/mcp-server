@@ -141,11 +141,12 @@ To enable organization administration features, add API credentials:
 
 #### Option 2: Locally Built and Referenced
 
-Requires that this repository be checked out locally. Once that's done:
+Requires that this repository be checked out locally, plus Node.js 24 (see `.nvmrc`) with [Corepack](https://nodejs.org/api/corepack.html) enabled. Corepack installs the exact pnpm version pinned in `package.json`. Once that's done:
 
 ```bash
-npm install
-npm run build
+corepack enable
+pnpm install --frozen-lockfile
+pnpm run build
 ```
 
 Then reference the built `dist/index.js` file from Claude desktop:
@@ -170,15 +171,15 @@ Any MCP-compatible client can connect to this server via stdio transport. Refer 
 
 ### Environment Variables
 
-| Variable                 | Required For    | Description                                                                                                                                                                                                          | Default                          |
-| ------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `BW_SESSION`             | CLI operations  | Session token from `bw unlock --raw`                                                                                                                                                                                 | -                                |
-| `BW_CLIENT_ID`           | API operations  | Organization API client ID                                                                                                                                                                                           | -                                |
-| `BW_CLIENT_SECRET`       | API operations  | Organization API client secret                                                                                                                                                                                       | -                                |
-| `BW_API_BASE_URL`        | API operations  | Bitwarden API base URL                                                                                                                                                                                               | `https://api.bitwarden.com`      |
-| `BW_IDENTITY_URL`        | API operations  | OAuth2 identity server URL                                                                                                                                                                                           | `https://identity.bitwarden.com` |
-| `BW_ALLOWED_DIRECTORIES` | File operations | Comma-separated list of allowed file directories. **Required** for file-based tools (e.g. `create_file_send`, `create_attachment`, `get` with `object: "attachment"`); when unset, all file operations are rejected. | -                                |
-| `BW_CLI_PATH`            | CLI operations  | Absolute path to the `bw` executable or its JS entry point. Only needed when the CLI cannot be auto-located on `PATH` (e.g. it is not on `PATH`, or a non-standard global install layout).                           | auto-resolved from `PATH`        |
+| Variable                 | Required For    | Description                                                                                                                                                                                                                             | Default                          |
+| ------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `BW_SESSION`             | CLI operations  | Session token from `bw unlock --raw`                                                                                                                                                                                                    | -                                |
+| `BW_CLIENT_ID`           | API operations  | Organization API client ID                                                                                                                                                                                                              | -                                |
+| `BW_CLIENT_SECRET`       | API operations  | Organization API client secret                                                                                                                                                                                                          | -                                |
+| `BW_API_BASE_URL`        | API operations  | Bitwarden API base URL                                                                                                                                                                                                                  | `https://api.bitwarden.com`      |
+| `BW_IDENTITY_URL`        | API operations  | OAuth2 identity server URL                                                                                                                                                                                                              | `https://identity.bitwarden.com` |
+| `BW_ALLOWED_DIRECTORIES` | File operations | Comma-separated list of allowed file directories. **Required** for file-based tools (e.g. `create_file_send`, `create_attachment`, `get` with `object: "attachment"`); when unset, all file operations are rejected.                    | -                                |
+| `BW_CLI_PATH`            | CLI operations  | Absolute path to the `bw` executable or its JS entry point. Only needed when the CLI cannot be auto-located on `PATH` (e.g. it is not on `PATH`, or a non-standard global install layout). The Docker image sets it to its bundled CLI. | auto-resolved from `PATH`        |
 
 **Note:** For self-hosted Bitwarden instances, set `BW_API_BASE_URL` and `BW_IDENTITY_URL` to your server URLs.
 
@@ -235,17 +236,20 @@ Once configured, you can interact with Bitwarden through your AI assistant:
 ```bash
 git clone https://github.com/bitwarden/mcp-server.git
 cd mcp-server
-npm install
+corepack enable   # installs the pnpm version pinned in package.json
+pnpm install
 ```
+
+This repository uses [pnpm](https://pnpm.io/) through Corepack. Do not install pnpm globally with npm. Dependency lifecycle scripts are denied by default; any exception is recorded in `pnpm-workspace.yaml` under `allowBuilds`. Only package versions published at least 7 days ago are installed (`minimumReleaseAge`).
 
 ### Commands
 
 ```bash
-npm run build        # Compile TypeScript
-npm test             # Run test suite
-npm run lint         # Check code style
-npm run lint:fix     # Auto-fix linting issues
-npm run inspect      # Test with MCP Inspector
+pnpm run build       # Compile TypeScript
+pnpm test            # Run test suite
+pnpm run lint        # Check code style
+pnpm run lint:fix    # Auto-fix linting issues
+pnpm run inspect     # Test with MCP Inspector
 ```
 
 ### Testing with MCP Inspector
@@ -253,8 +257,8 @@ npm run inspect      # Test with MCP Inspector
 The MCP Inspector provides an interactive testing environment:
 
 ```bash
-npm run build
-npm run inspect
+pnpm run build
+pnpm run inspect
 ```
 
 This opens a web interface where you can:
@@ -277,19 +281,19 @@ The project includes Jest unit tests covering validation, CLI commands, and core
 
 ```bash
 # Run all tests
-npm test
+pnpm test
 
 # Run tests in watch mode
-npm run test:watch
+pnpm run test:watch
 
 # Run tests with coverage
-npm test -- --coverage
+pnpm test --coverage
 
 # Run specific test file
-npm test validation.spec.ts
+pnpm test validation.spec.ts
 
 # Run tests matching a pattern
-npm test -- --testNamePattern="validation"
+pnpm test --testNamePattern="validation"
 ```
 
 ### Debugging

@@ -58,6 +58,92 @@ describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
     );
   });
 
+  describe('pnpm is installed through Corepack (PM-49318)', () => {
+    it.each(allWorkflows)(
+      '%s does not install pnpm outside Corepack',
+      (_file, text) => {
+        expect(text).not.toMatch(/pnpm\/action-setup/);
+        expect(text).not.toMatch(/npm\s+(i|install)\s+(-g|--global)\s+pnpm/);
+      },
+    );
+
+    it.each(allWorkflows)(
+      '%s runs every pnpm install with --frozen-lockfile',
+      (_file, text) => {
+        for (const line of text.match(/pnpm\s+install\b.*/g) ?? []) {
+          expect(line).toMatch(/--frozen-lockfile/);
+        }
+      },
+    );
+
+    const testWorkflow = fs.readFileSync(
+      path.join(workflowsDir, 'test.yml'),
+      'utf8',
+    );
+    it.each([
+      ['build.yml', build],
+      ['test.yml', parseJobs(testWorkflow)['testing'] ?? ''],
+    ])(
+      '%s enables Corepack after setup-node and Aikido, before pnpm install, with no cache',
+      (_file, block) => {
+        const jobSteps = steps(block);
+        const index = (pattern: RegExp): number =>
+          jobSteps.findIndex((s) => pattern.test(s));
+        const setupNode = index(/actions\/setup-node/);
+        const aikido = index(/setup-aikido-endpoint-protection/);
+        const corepack = index(
+          /corepack enable && corepack prepare --activate/,
+        );
+        const install = index(/pnpm install --frozen-lockfile/);
+        expect(setupNode).toBeGreaterThanOrEqual(0);
+        expect(corepack).toBeGreaterThan(setupNode);
+        expect(corepack).toBeGreaterThan(aikido);
+        expect(install).toBeGreaterThan(corepack);
+        expect(block).toMatch(/package-manager-cache:\s*false/);
+        expect(block).not.toMatch(/actions\/cache/);
+      },
+    );
+  });
+
+  describe('Dockerfile installs only from lockfiles (PM-49318)', () => {
+    const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+    const runLines = dockerfile.match(/^RUN .*/gm) ?? [];
+
+    it('runs every pnpm install with --frozen-lockfile', () => {
+      const installs = runLines.filter((l) => /pnpm\b.*\binstall\b/.test(l));
+      expect(installs.length).toBeGreaterThan(0);
+      for (const line of installs) {
+        expect(line).toMatch(/--frozen-lockfile/);
+      }
+    });
+
+    it('does not resolve packages without a lockfile', () => {
+      for (const line of runLines) {
+        expect(line).not.toMatch(/(?<!p)\bnpm\s+(add|i|install|ci)\b/);
+        expect(line).not.toMatch(/pnpm\b.*\b(add|dlx)\b/);
+      }
+    });
+
+    it('locks the bundled Bitwarden CLI in docker/bw-cli', () => {
+      const cliDir = path.join(root, 'docker/bw-cli');
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(cliDir, 'package.json'), 'utf8'),
+      ) as { dependencies?: Record<string, string>; packageManager?: string };
+      const rootPkg = JSON.parse(
+        fs.readFileSync(path.join(root, 'package.json'), 'utf8'),
+      ) as { packageManager?: string };
+      expect(pkg.dependencies?.['@bitwarden/cli']).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(pkg.packageManager).toBe(rootPkg.packageManager);
+      expect(fs.existsSync(path.join(cliDir, 'pnpm-lock.yaml'))).toBe(true);
+      expect(fs.existsSync(path.join(cliDir, 'pnpm-workspace.yaml'))).toBe(
+        true,
+      );
+      expect(dockerfile).toMatch(
+        /^ENV BW_CLI_PATH=\/app\/bw-cli\/node_modules\/@bitwarden\/cli\/build\/bw\.js$/m,
+      );
+    });
+  });
+
   describe('build job', () => {
     it('runs on every trigger (no job-level if:)', () => {
       expect(build).not.toMatch(/^ {4}if:/m);
@@ -95,8 +181,8 @@ describe('build.yml image publishing (VULN-1365, RTE-104)', () => {
       expect(publish).toMatch(/^ {4}environment:\s*mcp-server-publish\s*$/m);
     });
 
-    it('runs no npm install or build on the runner', () => {
-      expect(publish).not.toMatch(/npm\s+(ci|install|i|run\s+build)\b/);
+    it('runs no npm or pnpm install or build on the runner', () => {
+      expect(publish).not.toMatch(/p?npm\s+(ci|install|i|run\s+build)\b/);
     });
 
     it('builds the image from the Dockerfile as an OCI archive', () => {
