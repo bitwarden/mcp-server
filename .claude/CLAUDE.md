@@ -164,14 +164,19 @@ The `validateFilePath()` function provides defense-in-depth protection against p
 
 1. **Null byte rejection** - Blocks null byte injection
 2. **Protocol filtering** - Rejects URL schemes (file://, http://, etc.) but allows Windows drive letters
-3. **UNC path blocking** - Prevents network share access (\\server\share)
+3. **Leading backslash blocking** - Rejects paths starting with `\\` or a single `\`
 4. **Iterative URL decoding** - Handles multiple encoding layers (max 5 iterations)
 5. **Unicode normalization** - Converts fullwidth characters and variants to canonical form (NFC)
    - **Raw/decoded mismatch rejection** - If decoding or normalization changed the path at all, it is rejected. `bw` receives the raw string and the filesystem does not decode it, so the validated form must be identical to the form used.
 6. **Pattern matching** - Detects traversal sequences (../, ..\, etc.)
 7. **Unicode lookalike detection** - Blocks alternative slash characters (U+2215, U+FF0F, etc.)
-8. **Path canonicalization** - Resolves to absolute paths and follows symlinks via `fs.realpathSync.native()`. Both the candidate path and every `BW_ALLOWED_DIRECTORIES` entry are canonicalized before the prefix check, so a symlink inside the allowlist cannot smuggle in a file whose real path is outside it. Non-existent path segments fall back to lexical resolution against the longest existing ancestor.
-9. **Allowlist validation** - Only permits files within `BW_ALLOWED_DIRECTORIES`
+8. **UNC/device rejection** - After lexical resolution with Windows semantics on every platform, rejects `\\host\share`, `//host/share`, `/\host\share` and `//?/UNC/...` spellings. No filesystem call has been made on the path at this point.
+9. **Allowlist presence** - If `BW_ALLOWED_DIRECTORIES` is unset or empty, every path is rejected (fail-closed)
+10. **Lexical allowlist check** - The lexically resolved path must lie under an allowlist entry before any filesystem access. A path outside the allowlist is never touched on disk.
+11. **Symlink-component refusal** - Each existing component below the allowlist entry is inspected with `lstat`. Any symlink or junction component there is refused on `lstat` alone and is never read or followed. Links in or above an allowlist entry (for example macOS `/tmp` -> `/private/tmp`) are accepted, and during canonicalization their targets are read with `readlink` and refused when they are UNC, device or drive-relative paths, so no `realpath` call can reach an SMB target.
+12. **Dangling-symlink handling** - Below the allowlist entry, a link whose target does not exist is refused as a symlink component, whatever its target. For links in or above an entry, a dangling link is replaced by its target and the result is judged against the allowlist; it is never treated as a not-yet-created file.
+13. **Canonicalization and allowlist re-check** - Each allowlist entry is resolved by the link-safe walk when it is read (step 9); the candidate is resolved by the same walk only after steps 10 to 12: components are inspected with `lstat` and `readlink`, and `fs.realpathSync.native()` is called only on prefixes that contain no links. A not-yet-created tail is joined to the real path of the longest existing prefix. The resolved candidate is then compared against the resolved allowlist entries.
+14. **Staged access** - `bw` never receives the validated string to reopen by name. Uploads (`create_attachment`, `create_file_send`) open the file with `O_NOFOLLOW` where the platform has it, then re-validate the path and compare the `dev` and `ino` from `lstat` against the open handle, copy it into a fresh user-only (0700) staging directory, and give `bw` the staged path. On Windows there is no `O_NOFOLLOW`, and the `dev`/`ino` comparison is what catches a substituted link. Downloads (`get attachment`) resolve the attachment's file name from the vault first and refuse it unless it is a plain file name, so the server chooses the staged output path, not `bw`. `bw` writes into that staging directory, and only if it exits 0 does the server re-validate the output directory, refuse an existing target that is not a regular file, create a missing output directory (0700) as `bw` did, check the temporary file by `dev`/`ino` before writing any data, and move the file into the requested directory with `O_EXCL|O_NOFOLLOW` to a temporary name and a rename. `output` for `get` is a directory ending in a separator. Staging directories are removed on success and on failure.
 
 **Environment Configuration**:
 
@@ -193,11 +198,16 @@ set BW_ALLOWED_DIRECTORIES=C:/Users/YourName/Documents,C:/Temp/Bitwarden
 - Alternative Unicode slashes (U+2215, U+2044, U+29F8, etc.)
 - Space-injection bypasses (`. ./. ./`)
 - Protocol-based attacks (`file:///etc/passwd`)
-- UNC path variants (`\localhost\c$`)
+- UNC path variants in every spelling (`\\host\share`, `//host/share`, `/\host\share`, `//?/UNC/host/share`, `\localhost\c$`), rejected before any filesystem call
+- UNC or device symlink and junction targets inside the allowlist (an existing link to `\\host\share` is refused and never followed, so no SMB connection or NetNTLMv2 leak)
+- Filesystem access to paths outside the allowlist (the lexical check rejects them before any `lstat`, `readlink` or `realpath`, so no outside path is stat'ed, followed or contacted)
 - Overlong UTF-8 encoding
 - Mixed encoding techniques
-- Symlink-based escapes (a symlink inside the allowlist whose target is outside it)
+- Symlink-based escapes (a symlink inside the allowlist whose target is outside it), including any symlink component below the allowlist entry
+- Dangling symlinks (refused below the allowlist entry; in or above an entry, replaced by their target and judged against the allowlist)
 - Encoded or non-NFC paths whose decoded form differs from the raw path passed to `bw`
+- Check-then-use races (a validated file swapped for a symlink before `bw` opens it): `bw` reads a staged copy and writes into a staging directory, and the server moves the result with `O_EXCL|O_NOFOLLOW` after re-validating the output directory, so a substituted final-component link is never followed
+- Attachment downloads written through a symlink in the target directory (`{dir}/{name}` pointing outside the allowlist)
 
 ### Security Rules
 
@@ -207,6 +217,7 @@ set BW_ALLOWED_DIRECTORIES=C:/Users/YourName/Documents,C:/Temp/Bitwarden
 4. **Pass arguments as array elements** to spawn() which handles them as literal strings
 5. **Validate file paths** using `validateFilePath()` - all file operations MUST go through this function
    - If a `bw` command writes to disk even when no path is given (e.g. `get attachment` falls back to the server's working directory), the path parameter MUST be required for that operation. An optional path whose absence skips validation bypasses the allowlist.
+   - Never pass a validated path to `bw` to open by name, because validation and `bw`'s open are separate steps. Route reads through `runWithStagedUpload()` and writes through `runWithStagedDownload()` in `src/utils/staging.ts`, so `bw` only ever sees a private staging directory.
 6. **Configure `BW_ALLOWED_DIRECTORIES`** - Always set explicit directory allowlist in production
 7. **Use environment variables** for credentials, never hardcode
 8. **Disable shell** - Always use `shell: false` option with spawn()

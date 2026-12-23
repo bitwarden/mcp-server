@@ -69,3 +69,40 @@ jobs:
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           report_type: test_results
+
+  testing-windows:
+    name: Run file path security tests (Windows)
+    runs-on: windows-2025
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Get Node version
+        id: retrieve-node-version
+        shell: bash
+        run: |
+          NODE_NVMRC=$(cat .nvmrc)
+          NODE_VERSION=${NODE_NVMRC/v/''}
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ steps.retrieve-node-version.outputs.node_version }}
+          package-manager-cache: false
+
+      # bitwarden/gh-actions/setup-aikido-endpoint-protection supports only
+      # Linux X64 runners and fails on Windows, so this install runs without
+      # the Aikido proxy.
+      - name: Install Node dependencies
+        run: npm ci
+
+      # validateFilePath has Windows-only branches (UNC and drive-relative
+      # link targets, backslash separators, junctions) that only run here.
+      - name: Run file path security tests
+        run: npx jest tests/security.spec.ts --coverage=false

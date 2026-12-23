@@ -134,7 +134,7 @@ export const getTool: Tool = {
       output: {
         type: 'string',
         description:
-          'Output directory path for downloading attachment (required for attachment, should end with /, must be within BW_ALLOWED_DIRECTORIES)',
+          'Directory to save the attachment in, ending in a separator (e.g. /home/user/downloads/). Required for attachment and must be within BW_ALLOWED_DIRECTORIES. The file keeps its attachment name.',
       },
     },
     required: ['object', 'id'],
