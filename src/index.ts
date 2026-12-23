@@ -98,7 +98,7 @@ async function runServer(): Promise<void> {
   const server = new Server(
     {
       name: 'Bitwarden MCP Server',
-      version: '2026.7.0',
+      version: '2026.12.0',
     },
     {
       capabilities: {
