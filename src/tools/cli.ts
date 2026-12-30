@@ -947,7 +947,8 @@ export const createFileSendTool: Tool = {
       },
       filePath: {
         type: 'string',
-        description: 'Path to the file to share',
+        description:
+          'Path to the file to share. Must be within BW_ALLOWED_DIRECTORIES.',
       },
       notes: {
         type: 'string',
@@ -1080,7 +1081,8 @@ export const createAttachmentTool: Tool = {
     properties: {
       filePath: {
         type: 'string',
-        description: 'Path to the file to attach',
+        description:
+          'Path to the file to attach. Must be within BW_ALLOWED_DIRECTORIES.',
       },
       itemId: {
         type: 'string',

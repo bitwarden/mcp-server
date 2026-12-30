@@ -10,7 +10,7 @@
  */
 
 import { z } from 'zod';
-import { validateFilePath } from '../utils/security.js';
+import { filePathErrorMessage, validateFilePath } from '../utils/security.js';
 
 // A positional ID handed to bw. A leading '-' would be parsed by bw's option
 // parser as a flag (VULN-1369), so it is rejected before spawn.
@@ -124,7 +124,7 @@ export const getSchema = z
         message: OUTPUT_DIRECTORY_MESSAGE,
       })
       .refine((path) => !path || validateFilePath(path), {
-        message: 'Invalid output path: path traversal patterns are not allowed',
+        error: () => filePathErrorMessage('output path'),
       }),
   })
   .refine(
@@ -603,7 +603,7 @@ export const createFileSendSchema = z
       .string()
       .min(1, 'File path is required')
       .refine((path) => validateFilePath(path), {
-        message: 'Invalid file path: path traversal patterns are not allowed',
+        error: () => filePathErrorMessage('file path'),
       }),
     // Private notes (not shared with recipient)
     notes: z.string().optional(),
@@ -673,7 +673,7 @@ export const createAttachmentSchema = z.object({
     .string()
     .min(1, 'File path is required')
     .refine((path) => validateFilePath(path), {
-      message: 'Invalid file path: path traversal patterns are not allowed',
+      error: () => filePathErrorMessage('file path'),
     }),
   // ID of the item to attach the file to
   itemId: positionalId('Item ID is required'),

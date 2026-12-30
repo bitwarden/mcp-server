@@ -2522,6 +2522,16 @@ import {
 } from '../src/handlers/cli.js';
 
 describe('CLI Handlers - Validation Tests', () => {
+  const originalAllowedDirectories = process.env['BW_ALLOWED_DIRECTORIES'];
+
+  afterEach(() => {
+    if (originalAllowedDirectories !== undefined) {
+      process.env['BW_ALLOWED_DIRECTORIES'] = originalAllowedDirectories;
+    } else {
+      delete process.env['BW_ALLOWED_DIRECTORIES'];
+    }
+  });
+
   describe('handleLock', () => {
     it('should accept empty arguments', async () => {
       // handleLock takes no required arguments
@@ -2712,7 +2722,9 @@ describe('CLI Handlers - Validation Tests', () => {
         });
 
         expect(result.isError).toBe(true);
-        expect(result.content[0]!.text).toContain('Invalid output path');
+        expect(result.content[0]!.text).toContain(
+          'File operations are disabled: set BW_ALLOWED_DIRECTORIES',
+        );
       });
 
       it('should not require output for non-attachment objects', async () => {
@@ -3093,6 +3105,7 @@ describe('CLI Handlers - Validation Tests', () => {
       });
 
       it('should reject path traversal in filePath', async () => {
+        process.env['BW_ALLOWED_DIRECTORIES'] = '/tmp';
         const result = await handleCreateFileSend({
           name: 'Bad Send',
           filePath: '../../../etc/passwd',
@@ -3100,6 +3113,19 @@ describe('CLI Handlers - Validation Tests', () => {
 
         expect(result.isError).toBe(true);
         expect(result.content[0]!.text).toContain('path traversal');
+      });
+
+      it('should name BW_ALLOWED_DIRECTORIES when it is unset', async () => {
+        delete process.env['BW_ALLOWED_DIRECTORIES'];
+        const result = await handleCreateFileSend({
+          name: 'Test',
+          filePath: '/tmp/test.txt',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0]!.text).toContain(
+          'File operations are disabled: set BW_ALLOWED_DIRECTORIES',
+        );
       });
     });
 
@@ -3175,6 +3201,7 @@ describe('CLI Handlers - Validation Tests', () => {
     });
 
     it('should reject path traversal in filePath', async () => {
+      process.env['BW_ALLOWED_DIRECTORIES'] = '/tmp';
       const result = await handleCreateAttachment({
         filePath: '../../secret.txt',
         itemId: 'item-123',
@@ -3182,6 +3209,38 @@ describe('CLI Handlers - Validation Tests', () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0]!.text).toContain('path traversal');
+    });
+
+    it('should name BW_ALLOWED_DIRECTORIES when it is unset or empty', async () => {
+      for (const value of [undefined, '', ' , ']) {
+        if (value === undefined) {
+          delete process.env['BW_ALLOWED_DIRECTORIES'];
+        } else {
+          process.env['BW_ALLOWED_DIRECTORIES'] = value;
+        }
+        const result = await handleCreateAttachment({
+          filePath: '/tmp/test.txt',
+          itemId: 'item-123',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0]!.text).toBe(
+          'Validation error: File operations are disabled: set BW_ALLOWED_DIRECTORIES to the directories you want to allow',
+        );
+      }
+    });
+
+    it('should name BW_ALLOWED_DIRECTORIES when the path is outside it', async () => {
+      process.env['BW_ALLOWED_DIRECTORIES'] = '/tmp';
+      const result = await handleCreateAttachment({
+        filePath: '/etc/passwd',
+        itemId: 'item-123',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toContain(
+        'the path must be within BW_ALLOWED_DIRECTORIES',
+      );
     });
   });
 });

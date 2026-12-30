@@ -359,6 +359,29 @@ export function sanitizeApiParameters(params: unknown): unknown {
 }
 
 /**
+ * The entries of BW_ALLOWED_DIRECTORIES. Empty if the variable is unset or
+ * names no directory, in which case file operations are disabled.
+ */
+function configuredDirectories(): string[] {
+  return (process.env['BW_ALLOWED_DIRECTORIES'] ?? '')
+    .split(',')
+    .map((dir) => dir.trim())
+    .filter((dir) => dir.length > 0);
+}
+
+/**
+ * Explains why validateFilePath() rejected a path. Without allowed directories
+ * every path is rejected, so the message names the missing configuration
+ * instead of blaming the path. `label` says which path it was, e.g. "file
+ * path".
+ */
+export function filePathErrorMessage(label: string): string {
+  return configuredDirectories().length === 0
+    ? 'File operations are disabled: set BW_ALLOWED_DIRECTORIES to the directories you want to allow'
+    : `Invalid ${label}: path traversal patterns are not allowed, and the path must be within BW_ALLOWED_DIRECTORIES`;
+}
+
+/**
  * Validates file paths to prevent path traversal attacks
  * Uses allowlist-based validation with comprehensive security checks
  *
@@ -480,26 +503,18 @@ export function validateFilePath(filePath: string): boolean {
     // Defaulting to a world-writable location (e.g. /tmp on Linux/macOS) would
     // allow other local users or services to stage files for the AI agent to
     // read or send, so explicit opt-in is required.
-    const allowedDirsEnv = process.env['BW_ALLOWED_DIRECTORIES'];
-    if (!allowedDirsEnv || !allowedDirsEnv.trim()) {
+    const configured = configuredDirectories();
+    if (configured.length === 0) {
       return false;
     }
 
     // Allowed directories are canonicalized too, so that a symlinked allow-list
     // entry (e.g. /tmp on macOS -> /private/tmp) compares consistently with
     // candidates that have been canonicalized through the symlink.
-    const allowedDirectories = allowedDirsEnv
-      .split(',')
-      .map((dir) => dir.trim())
-      .filter((dir) => dir.length > 0)
-      .map((dir) => {
-        const lexical = path.resolve(dir);
-        return { lexical, canonical: canonicalizePath(lexical) };
-      });
-
-    if (allowedDirectories.length === 0) {
-      return false;
-    }
+    const allowedDirectories = configured.map((dir) => {
+      const lexical = path.resolve(dir);
+      return { lexical, canonical: canonicalizePath(lexical) };
+    });
 
     // Step 10: The candidate must lie lexically under an allowed directory,
     // spelled either as configured or in its canonical form, before any
